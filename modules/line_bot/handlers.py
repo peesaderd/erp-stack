@@ -339,16 +339,13 @@ async def _handle_text(text: str, session: dict, reply_token: str, user_id: str)
     logger.info(f"Processing text: '{text}' from user {user_id[:8]}...")
 
     
-    # ── TUS UGC Studio Commands ────────────────────────────────────────
-    if text_lower in ("tus", "ugc", "studio", "สินค้า", "products"):
-        await _show_tus_products(reply_token)
-        return
-    if text_lower.startswith("create ") or text_lower.startswith("สร้าง "):
-        product_id_or_title = text.split(" ", 1)[1].strip()
-        await _trigger_tus_video_gen(reply_token, product_id_or_title)
-        return
-    if text_lower in ("jobs", "สถานะ", "status"):
-        await _show_tus_jobs(reply_token)
+    # ── Order Status Shortcut ──────────────────────────────────────────
+    if text_lower in ("สถานะ", "status", "ออเดอร์ของฉัน", "my order", "เช็คสถานะ"):
+        if session.get("last_order_id"):
+            await _check_order(reply_token, session["last_order_id"])
+        else:
+            msg = "📋 ยังไม่มีออเดอร์ล่าสุดครับ\n\nพิมพ์ เมนู เพื่อสั่งอาหาร หรือ คิว เพื่อดูสถานะคิว"
+            await line_client.reply(reply_token, [line_client.text(msg)])
         return
 
     # ── Reward / Points commands ────────────────────────────────────

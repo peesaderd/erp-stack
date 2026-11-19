@@ -27,6 +27,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 logger = logging.getLogger("line-bot")
 
+# ── ตั้ง log level ให้ INFO/FILE ทำงาน (เดิม default=WARNING ทำให้ logger.info ถูกกลืน)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logging.getLogger("line-bot").setLevel(logging.INFO)
+
 # ── โหลด .env จาก root ของ erp-stack (SlipOK / PromptPay / ฯลฯ) ─────────────
 # pm2 `env_file` อาจไม่อ่าน env เข้า child process เสมอไป (โดยเฉพาะหลัง restart) →
 # โหลดตรง ๆ เพื่อให้ process มี SLIPOK_BRANCH_ID / SLIPOK_API_KEY / PROMPTPAY_ID เสมอ
@@ -153,7 +160,7 @@ async def webhook_post(request: Request):
 
     # Verify signature
     if not _verify_signature(body, signature):
-        logger.warning(f"Invalid signature received (sig={signature[:20]}...)")
+        logger.warning(f"Invalid signature received (sig={signature[:20]}...) body_len={len(body)}")
         raise HTTPException(status_code=400, detail="Invalid signature")
 
     # Parse events
@@ -162,6 +169,27 @@ async def webhook_post(request: Request):
     except json.JSONDecodeError:
         logger.error("Invalid JSON body")
         raise HTTPException(status_code=400, detail="Invalid JSON")
+
+    # ── auto-capture group id ── เมื่อ bot อยู่ในกลุ่ม จะเห็น source.groupId
+    # (เอาไปตั้ง LINE_ADMIN_GROUP_ID ได้เลย)
+    try:
+        for ev in data.get("events", []):
+            src = ev.get("source", {}) or {}
+            gid = src.get("groupId") or src.get("roomId")
+            logger.warning(
+                f"LINE EVENT: type={ev.get('type')} src={src.get('type')} "
+                f"group_id={gid} user_id={src.get('userId')}"
+            )
+            if gid:
+                logger.warning(f"LINE GROUP EVENT: type={src.get('type')} group_id={gid} event={ev.get('type')}")
+                # persist ลงไฟล์กัน log rotate กลืน
+                try:
+                    with open("/home/openhands/erp-stack/data/line_group_ids.txt", "a") as _f:
+                        _f.write(f"{gid}\t{src.get('type')}\t{ev.get('type')}\t{src.get('userId')}\n")
+                except Exception:
+                    pass
+    except Exception as _le:
+        logger.warning(f"event-log failed: {_le}")
 
     # Handle events (async, non-blocking)
     await handle_webhook(data, signature)

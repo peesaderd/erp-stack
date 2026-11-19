@@ -204,6 +204,52 @@ async def _get_tables_from_pos() -> list[dict]:
 
 # ── Cart Helpers ─────────────────────────────────────────────────────────
 
+
+# ── Restaurant AI Concierge (OpenClaw / DeepSeek / Gemini) ───────────────
+async def _ask_restaurant_ai(user_question: str, user_id: str = "") -> str:
+    """Friendly Restaurant AI Concierge answering customer inquiries."""
+    menu = await _get_menu_from_pos()
+    menu_summary = ", ".join([f"{m['name']} ({m['price']}บ.)" for m in menu[:15]])
+    
+    system_prompt = (
+        "คุณคือ 'น้องเบค' ผู้ช่วยและพนักงานต้อนรับ AI อัจฉริยะของร้านอาหาร Bakehouse / M2i Resto\n"
+        "บุคลิก: สุภาพ น่ารัก อบอุ่น เป็นกันเอง และพร้อมบริการด้วยใจ (ใช้คำลงท้าย ครับ/ค่ะ อย่างสุภาพ)\n"
+        "หน้าที่:\n"
+        "1. ตอบคำถามเกี่ยวกับร้าน เมนูอาหาร เครื่องดื่ม เวลาเปิด-ปิด (เปิดทุกวัน 10:00 - 22:00 น.)\n"
+        "2. แนะนำอาหารตามที่ลูกค้าถาม (ตัวอย่างเมนูในร้าน: " + menu_summary + ")\n"
+        "3. แนะนำให้ลูกค้ากดปุ่ม 'เมนู' หรือ 'สั่งอาหาร' บนหน้าจอเพื่อสั่งได้ทันที\n"
+        "ตอบกระชับ ไม่ยาวเกินไป (ไม่เกิน 3-4 ประโยค) และตอบเป็นภาษาไทยเสมอ"
+    )
+
+    openclaw_token = "f64151627721f2f02c57ed902743c7056543d1705ed73839"
+    headers = {
+        "Authorization": f"Bearer {openclaw_token}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "model": "openclaw",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_question}
+        ],
+        "temperature": 0.7,
+        "max_tokens": 400
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            resp = await client.post(f"{OPENCLAW_URL}/v1/chat/completions", headers=headers, json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+                reply = data["choices"][0]["message"]["content"].strip()
+                return reply
+    except Exception as e:
+        logger.warning(f"OpenClaw AI concierge failed: {e}")
+
+    # Fallback response
+    return f"สวัสดีครับ! น้องเบค ยินดีให้บริการครับ 🙏\nร้านเราเปิด 10:00 - 22:00 น. มีทั้งอาหารจานเดียว ก๋วยเตี๋ยว และเครื่องดื่มสดชื่น\nพิมพ์ 'เมนู' เพื่อเลือกดูรายการ หรือ 'สั่งอาหาร' ได้เลยครับ!"
+
+
 def _get_cart(user_id: str) -> dict:
     if user_id not in _user_sessions:
         _user_sessions[user_id] = {"cart": [], "table_id": "", "state": "idle"}
@@ -329,6 +375,10 @@ async def _handle_message(event: dict, reply_token: str, user_id: str):
             await line_client.reply(reply_token, [
                 line_client.text("📸 ได้รับรูปภาพแล้วครับ ถ้าต้องการสั่งอาหารพิมพ์รายการที่ต้องการเลย!")
             ])
+    elif msg_type == "audio":
+        await line_client.reply(reply_token, [
+            line_client.text("🎙️ ได้รับข้อความเสียงของคุณแล้วครับ!\n\n💡 คุณสามารถสั่งอาหารด้วยเสียงผ่านหน้าเว็บเสียงสดได้สะดวกทันใจที่:\nhttps://pos.m2igen.com/menu\n(กดไอคอนไมโครโฟนเพื่อพูดสั่งได้ทันที)")
+        ])
     else:
         logger.debug(f"Unhandled message type: {msg_type}")
 
@@ -577,11 +627,19 @@ async def _handle_text(text: str, session: dict, reply_token: str, user_id: str)
                 ])
                 return
 
-    # ── Default: search menu by keyword ────────────────────────────────
-    await _search_and_show(reply_token, text)
+    # ── AI Admin / Concierge Command ──────────────────────────────────
+    if text_lower in ("คุยกับแอดมิน", "แอดมิน", "admin", "ถามร้าน", "ติดต่อร้าน", "เจ้าหน้าที่"):
+        reply_txt = await _ask_restaurant_ai(text, user_id)
+        await line_client.reply(reply_token, [
+            line_client.text(reply_txt)
+        ])
+        return
+
+    # ── Default: search menu or AI Assistant ───────────────────────────
+    await _search_and_show(reply_token, text, user_id)
 
 
-async def _search_and_show(reply_token: str, keyword: str):
+async def _search_and_show(reply_token: str, keyword: str, user_id: str = ""):
     """Search menu and show results."""
     menu = await _get_menu_from_pos()
     kw = keyword.lower()

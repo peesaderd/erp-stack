@@ -212,7 +212,7 @@ async def _ask_restaurant_ai(user_question: str, user_id: str = "") -> str:
     menu_summary = ", ".join([f"{m['name']} ({m['price']}บ.)" for m in menu[:15]])
     
     system_prompt = (
-        "คุณคือ 'น้องเบค' ผู้ช่วยและพนักงานต้อนรับ AI อัจฉริยะของร้านอาหาร Bakehouse / M2i Resto\n"
+        "คุณคือ 'คุณย่า AI' (หรือน้องเบค) ผู้ช่วยและพนักงานต้อนรับ AI อัจฉริยะของร้านอาหารก๋วยเตี๋ยวคุณย่า & Bakehouse M2i Resto\n"
         "บุคลิก: สุภาพ น่ารัก อบอุ่น เป็นกันเอง และพร้อมบริการด้วยใจ (ใช้คำลงท้าย ครับ/ค่ะ อย่างสุภาพ)\n"
         "หน้าที่:\n"
         "1. ตอบคำถามเกี่ยวกับร้าน เมนูอาหาร เครื่องดื่ม เวลาเปิด-ปิด (เปิดทุกวัน 10:00 - 22:00 น.)\n"
@@ -628,7 +628,7 @@ async def _handle_text(text: str, session: dict, reply_token: str, user_id: str)
                 return
 
     # ── AI Admin / Concierge Command ──────────────────────────────────
-    if text_lower in ("คุยกับแอดมิน", "แอดมิน", "admin", "ถามร้าน", "ติดต่อร้าน", "เจ้าหน้าที่"):
+    if text_lower in ("คุยกับแอดมิน", "แอดมิน", "admin", "ถามร้าน", "ติดต่อร้าน", "เจ้าหน้าที่", "คุยกับคุณย่า ai", "คุยกับคุณย่า", "คุณย่า ai", "คุณย่า"):
         reply_txt = await _ask_restaurant_ai(text, user_id)
         await line_client.reply(reply_token, [
             line_client.text(reply_txt)

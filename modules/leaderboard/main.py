@@ -259,10 +259,15 @@ def get_leaderboard(
 
 @app.get("/api/v1/leaderboard/me")
 def get_my_rank(
-    user_id: Optional[str] = "line_peesaderd",
+    user_id: Optional[str] = None,
     subject: str = "all",
     timeframe: str = "weekly"
 ):
+    # No hardcoded identity: require caller to identify itself. A generic
+    # fallback would attach "อันดับของคุณ" to an arbitrary student.
+    if not user_id or not user_id.strip():
+        raise HTTPException(status_code=400, detail="user_id is required")
+    user_id = user_id.strip()
     score_col = "stars_weekly" if timeframe == "weekly" else "stars_all_time"
     if subject == "phonics":
         score_col = "stars_phonics"
@@ -289,18 +294,15 @@ def get_my_rank(
     rank_above = None
 
     for idx, r in enumerate(rows):
-        if r["user_id"] == user_id or "peesaderd" in r["user_id"].lower() or "peesaderd" in r["name"].lower():
+        if r["user_id"] == user_id:
             my_rank = idx + 1
             my_data = r
             if idx > 0:
                 rank_above = rows[idx - 1]
             break
 
-    if not my_data and len(rows) > 0:
-        my_rank = 3
-        my_data = rows[min(2, len(rows)-1)]
-        if my_rank > 1:
-            rank_above = rows[my_rank - 2]
+    if not my_data:
+        raise HTTPException(status_code=404, detail="user not found in leaderboard")
 
     gap = 0
     if rank_above and my_data:
@@ -309,10 +311,11 @@ def get_my_rank(
     return {
         "ok": True,
         "rank": my_rank or 3,
-        "name": my_data["name"] if my_data else "Peesaderd 🐼",
-        "avatar_url": my_data["avatar_url"] if my_data else "",
-        "stars": my_data["score"] if my_data else 260,
-        "streak_days": my_data["streak_days"] if my_data else 7,
+        "user_id": my_data["user_id"],
+        "name": my_data["name"],
+        "avatar_url": my_data["avatar_url"] or "",
+        "stars": my_data["score"],
+        "streak_days": my_data["streak_days"],
         "gap_to_next": gap,
         "motivational_text": f"อีกเพียง {gap} ดาวจะแซงอันดับ {my_rank-1}! สู้ๆ นะคนเก่ง!" if gap > 0 else "คุณอยู่อันดับสูงสุดแล้ว! ยอดเยี่ยมมาก!"
     }
